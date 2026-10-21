@@ -32,7 +32,7 @@ Your app hits a URL. A tiny relay server tells every connected bingbong to play 
 
 ### 1. Get the Windows app
 
-Download **`bingbong.exe`** from the [latest release](https://github.com/keysforthewin/bingbong/releases/latest) and run it. Nothing to install: it's a single file. It starts hidden in the system tray. Double-click the purple speaker icon to open it.
+Download **`bingbong.exe`** from the [latest release](https://github.com/keysforthewin/bingbong/releases/latest) and run it. Nothing to install: it's a single file. Its window opens when you run it. Close the window and it keeps running in the system tray (on Windows 11 the purple speaker icon may be tucked under the ^ arrow). Running `bingbong.exe` again just brings the window back. If something goes wrong at startup, bingbong shows an error and writes details to `%APPDATA%\bingbong\error.log`.
 
 (If Windows SmartScreen asks, choose "More info" then "Run anyway". The exe isn't code-signed.)
 

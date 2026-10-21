@@ -211,7 +211,7 @@ namespace bingbong
 
             try
             {
-                Process.Start(new ProcessStartInfo(exe)
+                Process.Start(new ProcessStartInfo(exe, App.AfterUpdateArg)
                 {
                     UseShellExecute = true,
                     WorkingDirectory = Path.GetDirectoryName(exe) ?? string.Empty

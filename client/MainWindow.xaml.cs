@@ -37,7 +37,9 @@ namespace bingbong
         {
             InitializeComponent();
 
+            App.StartupStep = "loading settings";
             _config = ConfigManager.Load();
+            App.StartupStep = "connecting to the Windows audio service";
             _audioPlayer = new AudioPlayer();
             _wsClient = new WebSocketClient();
 
@@ -50,19 +52,24 @@ namespace bingbong
             _mappings.CollectionChanged += (s, e) => OnMappingsChanged();
 
             // Load config into UI
+            App.StartupStep = "loading sounds and settings";
             LoadConfigToUI();
+            App.StartupStep = "listing audio output devices";
             RefreshAudioDevices();
+            App.StartupStep = "creating the tray icon";
             SetupSystemTray();
             _uiReady = true;
             RefreshIntegrateText();
 
             // Auto-update from GitHub Releases
+            App.StartupStep = "starting the auto-updater";
             txtVersion.Text = $"v{UpdateService.CurrentVersionText}";
             _updater.IsEnabled = () => _config.AutoUpdate;
             _updater.Log += m => Dispatcher.BeginInvoke(() => AppendLog(m));
             _updater.Restarting += _ => Dispatcher.BeginInvoke(ExitApplication);
             _updater.Start();
 
+            App.StartupStep = "connecting to the server";
             if (!string.IsNullOrEmpty(_config.WebSocketUrl))
             {
                 _wsClient.Pin = _config.Pin;
@@ -108,7 +115,7 @@ namespace bingbong
             return System.Drawing.SystemIcons.Application;
         }
 
-        private void ShowWindow()
+        public void ShowWindow()
         {
             Show();
             WindowState = WindowState.Normal;
@@ -133,7 +140,7 @@ namespace bingbong
             txtWebSocketUrl.Text = _config.WebSocketUrl;
             txtPin.Text = _config.Pin;
             txtTriggerBase.Text = _config.TriggerBaseUrl;
-            chkLaunchAtStartup.IsChecked = GetLaunchAtStartup();
+            chkLaunchAtStartup.IsChecked = GetLaunchAtStartup();  // Checked handler rewrites the entry (path, --minimized)
             chkAutoUpdate.IsChecked = _config.AutoUpdate;
             sldVolume.Value = _config.Volume * 100;
             txtVolumeLabel.Text = $"{(int)(sldVolume.Value)}%";
@@ -831,7 +838,7 @@ namespace bingbong
             using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: true);
             if (key == null) return;
             if (enable)
-                key.SetValue(AppName, $"\"{Environment.ProcessPath}\"");
+                key.SetValue(AppName, $"\"{Environment.ProcessPath}\" {App.MinimizedArg}");
             else
                 key.DeleteValue(AppName, throwOnMissingValue: false);
         }
