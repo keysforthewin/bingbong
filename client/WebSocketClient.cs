@@ -1,4 +1,5 @@
 using System;
+using System.Net;
 using System.Net.WebSockets;
 using System.Text;
 using System.Threading;
@@ -56,6 +57,10 @@ namespace bingbong
 
                     _ws?.Dispose();
                     _ws = new ClientWebSocket();
+                    // The server rejects a wrong PIN with HTTP 401 during the
+                    // handshake; keep the response status so we can tell that
+                    // apart from a network error.
+                    _ws.Options.CollectHttpResponseDetails = true;
 
                     var uriString = string.IsNullOrEmpty(Pin)
                         ? url
@@ -71,6 +76,13 @@ namespace bingbong
                 }
                 catch (OperationCanceledException)
                 {
+                    break;
+                }
+                catch (WebSocketException) when (_ws?.HttpStatusCode == HttpStatusCode.Unauthorized)
+                {
+                    LogMessage("Authentication failed: wrong PIN.");
+                    Error?.Invoke("Authentication failed: wrong PIN.");
+                    _intentionalDisconnect = true;
                     break;
                 }
                 catch (Exception ex)
