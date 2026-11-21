@@ -15,20 +15,24 @@ const app = express();
 const httpServer = http.createServer(app);
 
 const wsServer = http.createServer();
-const wss = new WebSocketServer({ server: wsServer });
+// Check the PIN during the HTTP upgrade so a wrong or missing PIN gets a 401
+// and never becomes an open socket. Messages are one short "Play <sound>"
+// line, so cap frames at 64 KB instead of ws's 100 MiB default.
+const wss = new WebSocketServer({
+  server: wsServer,
+  maxPayload: 64 * 1024,
+  verifyClient: (info, done) => {
+    if (!PIN) return done(true);
+    const params = new URL(info.req.url, 'ws://base').searchParams;
+    if (params.get('pin') === PIN) return done(true);
+    console.log('Rejected connection: wrong or missing PIN');
+    done(false, 401, 'Unauthorized');
+  },
+});
 
 const clients = new Set();
 
-wss.on('connection', (ws, req) => {
-  if (PIN) {
-    const params = new URL(req.url, 'ws://base').searchParams;
-    if (params.get('pin') !== PIN) {
-      console.log('Rejected connection: wrong or missing PIN');
-      ws.close(4001, 'Unauthorized');
-      return;
-    }
-  }
-
+wss.on('connection', (ws) => {
   clients.add(ws);
   console.log(`WebSocket client connected (total: ${clients.size})`);
   ws.on('close', () => {
