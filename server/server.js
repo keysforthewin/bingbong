@@ -118,8 +118,15 @@ app.post('/bingbong/new-pin', (req, res) => {
 // The PIN goes last: /bingbong/<sound>/<pin> (or ?pin=). Without one, the
 // trigger goes to the default PIN, as the old single-PIN server did.
 function trigger(req, res) {
-  const sound = req.params.sound;
-  const given = normalizePin(req.params.pin ?? req.query.pin);
+  // A proxy can hand over "den/<pin>" as one segment (an encoded %2F); split it.
+  let sound = req.params.sound;
+  let pinPart = req.params.pin;
+  const slash = sound.lastIndexOf('/');
+  if (pinPart === undefined && slash >= 0) {
+    pinPart = sound.slice(slash + 1);
+    sound = sound.slice(0, slash);
+  }
+  const given = normalizePin(pinPart ?? req.query.pin);
   const fallback = defaultPin();
   const pin = given || fallback;
 

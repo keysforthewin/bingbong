@@ -693,6 +693,22 @@ namespace bingbong
             if (string.IsNullOrEmpty(soundName))
                 soundName = message.Trim();
 
+            // "den/n97z3pa2": the part after the last '/' is a channel (PIN). Play
+            // "den" only when that channel is the one this app is on. Sound names
+            // are file names, so they can never contain '/' themselves.
+            int slash = soundName.LastIndexOf('/');
+            if (slash >= 0)
+            {
+                string channel = soundName[(slash + 1)..].Trim();
+                soundName = soundName[..slash].Trim();
+                string myChannel = (_config.Pin ?? string.Empty).Trim();
+                if (!channel.Equals(myChannel, StringComparison.OrdinalIgnoreCase))
+                {
+                    AppendLog($"⚠ Ignored '{soundName}': it was for channel {channel}, this app is on {(myChannel.Length > 0 ? myChannel : "no channel")}");
+                    return;
+                }
+            }
+
             PlaySoundByName(soundName);
         }
 
