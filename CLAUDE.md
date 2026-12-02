@@ -17,7 +17,8 @@ Message flow: `HTTP request → Express server → WebSocket broadcast → WPF c
 
 ### Client Components
 
-- `MainWindow.xaml/.cs` — Sidebar UI with five pages toggled by visibility in code-behind: Sounds (list, add via dialog or drag-drop), Output (device + master volume), Connection (URL, PIN, launch at startup), Integrate (Generate PIN, copy-paste trigger snippets ending in the PIN, and an nginx vhost generated from config; the derived trigger URL has no port, since a real host sits behind nginx), Activity (log). Tray behaviour lives here too.
+- `MainWindow.xaml/.cs` — Sidebar UI with five pages toggled by visibility in code-behind: Sounds (list, add via dialog or drag-drop, or Generate sound: typed words → Windows TTS → .wav), Output (device + master volume), Connection (URL, PIN, launch at startup), Integrate (Generate PIN, copy-paste trigger snippets ending in the PIN, and an nginx vhost generated from config; the derived trigger URL has no port, since a real host sits behind nginx), Activity (log). Tray behaviour lives here too.
+- `SpeechGenerator.cs` — Windows SAPI text-to-speech (`System.Speech` package) into a temp .wav, which is then added like any other sound.
 - `WebSocketClient.cs` — WebSocket connection with auto-reconnect (exponential backoff 3s–30s)
 - `AudioPlayer.cs` — WASAPI device enumeration and audio playback (WAV/MP3/AIFF). The output device is stored and resolved **by friendly name** (`FindDeviceByName`: exact match, then shrinking prefix, then Windows default) at every play, because endpoint IDs change across reboots/re-plugs. Raises `DevicesChanged` (debounced) from an `IMMNotificationClient`.
 - `ConfigManager.cs` — JSON config persistence to `%APPDATA%\bingbong\config.json` (`SelectedAudioDeviceName`, `TriggerBaseUrl`, `Volume`, `Volumes`, `Pin`). Legacy `SelectedAudioDeviceId` is migrated to a name on load.
@@ -67,7 +68,7 @@ curl http://localhost:3260/bingbong/bing_bong
 | Component | Key Packages |
 |-----------|-------------|
 | Server | express 4.18, ws 8.0, dotenv 16.0 |
-| Client | NAudio 2.2.1, Newtonsoft.Json 13.0.3, Hardcodet.NotifyIcon.Wpf 1.1.0 |
+| Client | NAudio 2.2.1, Newtonsoft.Json 13.0.3, Hardcodet.NotifyIcon.Wpf 1.1.0, System.Speech 8.0.0 |
 
 ## Releases
 

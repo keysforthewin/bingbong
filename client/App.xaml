@@ -42,6 +42,7 @@
 
         <!-- Icons (24x24 stroke paths, drawn with the StrokeIcon / FillIcon styles) -->
         <Geometry x:Key="IconSpeaker">M11 5L6 9H2v6h4l5 4V5z M15.5 8.5a5 5 0 0 1 0 7</Geometry>
+        <Geometry x:Key="IconMic">M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z M19 10v2a7 7 0 0 1-14 0v-2 M12 19v3</Geometry>
         <Geometry x:Key="IconPlay">M8 5v14l11-7z</Geometry>
         <Geometry x:Key="IconPlus">M12 5v14M5 12h14</Geometry>
         <Geometry x:Key="IconTrash">M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6</Geometry>

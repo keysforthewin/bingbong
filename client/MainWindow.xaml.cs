@@ -2,6 +2,7 @@ using System;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -353,6 +354,7 @@ namespace bingbong
         /// <summary>Shows the inline confirm panel with the name pre-filled from the file.</summary>
         private void BeginAddSound(string path)
         {
+            pnlGenerate.Visibility = Visibility.Collapsed;
             _pendingFilePath = path;
             txtNewFileName.Text = $"Adding {System.IO.Path.GetFileName(path)}";
             txtNewName.Text = System.IO.Path.GetFileNameWithoutExtension(path);
@@ -420,6 +422,146 @@ namespace bingbong
             sldNewVolume.Value = 100;
             pnlNewSound.Visibility = Visibility.Collapsed;
         }
+
+        #region Generate sound (text-to-speech)
+
+        /// <summary>True once the user typed their own name; until then the name follows the words.</summary>
+        private bool _genNameEdited;
+        private bool _settingGenName;
+        private string? _previewWavPath;
+
+        private void BtnGenerateSound_Click(object sender, RoutedEventArgs e)
+        {
+            BtnCancelAdd_Click(sender, e);
+
+            if (cboVoice.Items.Count == 0)
+            {
+                var voices = SpeechGenerator.GetVoices();
+                cboVoice.ItemsSource = voices;
+                if (voices.Count > 0) cboVoice.SelectedIndex = 0;
+            }
+            if (cboVoice.Items.Count == 0)
+            {
+                MessageBox.Show("No Windows text-to-speech voices are installed.\n\nAdd one in Settings → Time & language → Speech.",
+                    "No voices", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            _genNameEdited = false;
+            txtSpeakText.Text = string.Empty;
+            SetGenName(string.Empty);
+            pnlGenerate.Visibility = Visibility.Visible;
+            ShowPage("Sounds");
+            txtSpeakText.Focus();
+        }
+
+        private void SetGenName(string value)
+        {
+            _settingGenName = true;
+            txtGenName.Text = value;
+            _settingGenName = false;
+        }
+
+        private void TxtSpeakText_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (!_genNameEdited) SetGenName(txtSpeakText.Text.Trim());
+        }
+
+        private void TxtGenName_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_settingGenName) return;
+            // Clearing the name hands it back to the words.
+            _genNameEdited = txtGenName.Text.Length > 0;
+        }
+
+        private void TxtGenerate_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter) BtnConfirmGenerate_Click(sender, e);
+            else if (e.Key == Key.Escape) BtnCancelGenerate_Click(sender, e);
+        }
+
+        private Task<string> SpeakToTempAsync(string text)
+        {
+            string? voice = cboVoice.SelectedItem as string;
+            return Task.Run(() => SpeechGenerator.GenerateToTempWav(text, voice));
+        }
+
+        private async void BtnPreviewSpeech_Click(object sender, RoutedEventArgs e)
+        {
+            string text = txtSpeakText.Text.Trim();
+            if (text.Length == 0) { txtSpeakText.Focus(); return; }
+
+            btnPreviewSpeech.IsEnabled = false;
+            try
+            {
+                SpeechGenerator.TryDelete(_previewWavPath);
+                _previewWavPath = await SpeakToTempAsync(text);
+                _audioPlayer.Play(_previewWavPath, 1.0f);
+            }
+            catch (Exception ex)
+            {
+                AppendLog($"Could not generate speech: {ex.Message}");
+            }
+            finally
+            {
+                btnPreviewSpeech.IsEnabled = true;
+            }
+        }
+
+        private async void BtnConfirmGenerate_Click(object sender, RoutedEventArgs e)
+        {
+            string text = txtSpeakText.Text.Trim();
+            string name = txtGenName.Text.Trim();
+
+            if (text.Length == 0)
+            {
+                MessageBox.Show("Type the words you want spoken.", "Nothing to say",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                txtSpeakText.Focus();
+                return;
+            }
+            if (name.Length == 0) name = text;
+
+            if (_mappings.Any(m => m.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+            {
+                MessageBox.Show($"A sound named '{name}' already exists.", "Duplicate",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            btnConfirmGenerate.IsEnabled = false;
+            string? temp = null;
+            try
+            {
+                temp = await SpeakToTempAsync(text);
+                string destPath = ConfigManager.AddSound(name, temp);
+                _mappings.Add(new SoundMapping { Name = name, FilePath = destPath, Volume = 1.0f });
+
+                BtnCancelGenerate_Click(sender, e);
+                SaveConfig();
+                AppendLog($"Generated sound: '{name}' (\"{text}\")");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Could not generate the sound: {ex.Message}", "Error",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                SpeechGenerator.TryDelete(temp);
+                btnConfirmGenerate.IsEnabled = true;
+            }
+        }
+
+        private void BtnCancelGenerate_Click(object sender, RoutedEventArgs e)
+        {
+            txtSpeakText.Text = string.Empty;
+            SetGenName(string.Empty);
+            _genNameEdited = false;
+            pnlGenerate.Visibility = Visibility.Collapsed;
+        }
+
+        #endregion
 
         private void BtnRemoveMapping_Click(object sender, RoutedEventArgs e)
         {
