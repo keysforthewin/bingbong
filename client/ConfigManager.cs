@@ -68,6 +68,10 @@ namespace bingbong
         public bool MinimizeToTray { get; set; } = true;
         public bool StartMinimized { get; set; } = false;
         public string Pin { get; set; } = string.Empty;
+        /// <summary>When bingbong last asked GitHub for a release, and what it found.</summary>
+        public DateTime? LastUpdateCheck { get; set; }
+        public string LatestReleaseTag { get; set; } = string.Empty;
+        public string LastUpdateError { get; set; } = string.Empty;
 
         // Legacy fields for migration only — not saved going forward
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]

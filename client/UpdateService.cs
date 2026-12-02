@@ -19,6 +19,14 @@ namespace bingbong
         public long Size { get; init; }
     }
 
+    /// <summary>Outcome of one look at GitHub: the latest release, or why it could not be read.</summary>
+    public sealed class UpdateCheckResult
+    {
+        public DateTime At { get; init; } = DateTime.Now;
+        public UpdateInfo? Latest { get; init; }
+        public string? Error { get; init; }
+    }
+
     /// <summary>
     /// Keeps bingbong up to date from GitHub Releases.
     ///
@@ -44,6 +52,9 @@ namespace bingbong
 
         /// <summary>The new version has been started; the current process should exit now.</summary>
         public event Action<UpdateInfo>? Restarting;
+
+        /// <summary>Raised after every look at GitHub, successful or not (on a worker thread).</summary>
+        public event Action<UpdateCheckResult>? Checked;
 
         /// <summary>Read each time a background check runs, so the user's setting applies immediately.</summary>
         public Func<bool> IsEnabled { get; set; } = () => true;
@@ -109,8 +120,55 @@ namespace bingbong
         private static Version Normalize(Version v) =>
             new(Math.Max(v.Major, 0), Math.Max(v.Minor, 0), Math.Max(v.Build, 0));
 
-        /// <summary>Reads the latest release from GitHub. Null when there are no releases or no exe asset.</summary>
+        /// <summary>
+        /// Reads the latest release. Tries the GitHub API first; if that fails (it allows
+        /// only 60 calls an hour per address), follows github.com's releases/latest redirect
+        /// and builds the download link from the tag. Null when there is no release.
+        /// </summary>
         public async Task<UpdateInfo?> FetchLatestAsync(CancellationToken ct = default)
+        {
+            try
+            {
+                return await FetchLatestFromApiAsync(ct);
+            }
+            catch (Exception apiError) when (!ct.IsCancellationRequested)
+            {
+                try
+                {
+                    return await FetchLatestFromWebAsync(ct);
+                }
+                catch (Exception webError)
+                {
+                    throw new Exception($"{apiError.Message} (fallback: {webError.Message})", apiError);
+                }
+            }
+        }
+
+        private async Task<UpdateInfo?> FetchLatestFromWebAsync(CancellationToken ct)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"https://github.com/{Repo}/releases/latest");
+            req.Headers.Accept.ParseAdd("text/html");
+            using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+            resp.EnsureSuccessStatusCode();
+
+            // Redirected to https://github.com/<repo>/releases/tag/<tag>
+            var finalUrl = resp.RequestMessage?.RequestUri?.ToString() ?? string.Empty;
+            int i = finalUrl.LastIndexOf("/tag/", StringComparison.Ordinal);
+            if (i < 0) return null;
+            var tag = Uri.UnescapeDataString(finalUrl[(i + 5)..]);
+            if (!Version.TryParse(tag.TrimStart('v', 'V'), out var version)) return null;
+
+            return new UpdateInfo
+            {
+                Version = Normalize(version),
+                Tag = tag,
+                DownloadUrl = $"https://github.com/{Repo}/releases/download/{tag}/{AssetName}",
+                ReleaseUrl = finalUrl,
+                Size = 0
+            };
+        }
+
+        private async Task<UpdateInfo?> FetchLatestFromApiAsync(CancellationToken ct)
         {
             using var resp = await _http.GetAsync($"https://api.github.com/repos/{Repo}/releases/latest", ct);
             if (resp.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
@@ -146,7 +204,18 @@ namespace bingbong
 
             try
             {
-                var latest = await FetchLatestAsync();
+                UpdateInfo? latest;
+                try
+                {
+                    latest = await FetchLatestAsync();
+                }
+                catch (Exception ex)
+                {
+                    Checked?.Invoke(new UpdateCheckResult { Error = ex.Message });
+                    throw;
+                }
+                Checked?.Invoke(new UpdateCheckResult { Latest = latest });
+
                 if (latest == null)
                     return force ? "No releases with a bingbong.exe were found on GitHub yet." : null;
 
@@ -162,7 +231,7 @@ namespace bingbong
                 await DownloadAsync(latest.DownloadUrl, newPath);
 
                 var downloaded = new FileInfo(newPath);
-                if (latest.Size > 0 && downloaded.Length != latest.Size)
+                if ((latest.Size > 0 && downloaded.Length != latest.Size) || !LooksLikeExe(newPath))
                 {
                     downloaded.Delete();
                     return "The update download was incomplete. Will try again later.";
@@ -178,6 +247,16 @@ namespace bingbong
             {
                 Interlocked.Exchange(ref _busy, 0);
             }
+        }
+
+        private static bool LooksLikeExe(string path)
+        {
+            try
+            {
+                using var f = File.OpenRead(path);
+                return f.Length > 1_000_000 && f.ReadByte() == 'M' && f.ReadByte() == 'Z';
+            }
+            catch { return false; }
         }
 
         private async Task DownloadAsync(string url, string destination)

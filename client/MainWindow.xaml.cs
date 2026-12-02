@@ -68,6 +68,8 @@ namespace bingbong
             _updater.IsEnabled = () => _config.AutoUpdate;
             _updater.Log += m => Dispatcher.BeginInvoke(() => AppendLog(m));
             _updater.Restarting += _ => Dispatcher.BeginInvoke(ExitApplication);
+            _updater.Checked += r => Dispatcher.BeginInvoke(() => OnUpdateChecked(r));
+            RefreshUpdateInfo();
             _updater.Start();
 
             App.StartupStep = "connecting to the server";
@@ -200,15 +202,18 @@ namespace bingbong
             pageConnection.Visibility = page == "Connection" ? Visibility.Visible : Visibility.Collapsed;
             pageIntegrate.Visibility = page == "Integrate" ? Visibility.Visible : Visibility.Collapsed;
             pageActivity.Visibility = page == "Activity" ? Visibility.Visible : Visibility.Collapsed;
+            pageUpdates.Visibility = page == "Updates" ? Visibility.Visible : Visibility.Collapsed;
 
             navSounds.Tag = page == "Sounds" ? "Active" : null;
             navOutput.Tag = page == "Output" ? "Active" : null;
             navConnection.Tag = page == "Connection" ? "Active" : null;
             navIntegrate.Tag = page == "Integrate" ? "Active" : null;
             navActivity.Tag = page == "Activity" ? "Active" : null;
+            navUpdates.Tag = page == "Updates" ? "Active" : null;
 
             if (page == "Integrate") RefreshIntegrateText();
             if (page == "Activity") txtLog.ScrollToEnd();
+            if (page == "Updates") RefreshUpdateInfo();
         }
 
         #endregion
@@ -1086,6 +1091,46 @@ namespace bingbong
             if (!_uiReady) return;
             SaveConfig();
             AppendLog(_config.AutoUpdate ? "Automatic updates turned on." : "Automatic updates turned off.");
+        }
+
+        private void OnUpdateChecked(UpdateCheckResult r)
+        {
+            _config.LastUpdateCheck = r.At;
+            _config.LastUpdateError = r.Error ?? string.Empty;
+            if (r.Error == null) _config.LatestReleaseTag = r.Latest?.Tag ?? string.Empty;
+            ConfigManager.Save(_config);
+            RefreshUpdateInfo();
+        }
+
+        private void RefreshUpdateInfo()
+        {
+            txtCurrentVersion.Text = $"v{UpdateService.CurrentVersionText}";
+
+            string tag = _config.LatestReleaseTag;
+            if (string.IsNullOrEmpty(tag))
+            {
+                txtLatestVersion.Text = "Not known yet";
+                txtLatestVersion.Foreground = (Brush)FindResource("TextDimBrush");
+            }
+            else
+            {
+                bool newer = Version.TryParse(tag.TrimStart('v', 'V'), out var v) &&
+                             new Version(v.Major, v.Minor, Math.Max(v.Build, 0)) > UpdateService.CurrentVersion;
+                txtLatestVersion.Text = newer ? $"{tag}  (newer than this one)" : $"{tag}  (you're up to date)";
+                txtLatestVersion.Foreground = (Brush)FindResource(newer ? "WarningBrush" : "SuccessTextBrush");
+            }
+
+            if (_config.LastUpdateCheck is not DateTime at)
+            {
+                txtLastChecked.Text = "Never";
+            }
+            else
+            {
+                txtLastChecked.Text = at.ToString("ddd MMM d, yyyy 'at' h:mm tt") +
+                    (string.IsNullOrEmpty(_config.LastUpdateError) ? "" : $"  (failed: {_config.LastUpdateError})");
+            }
+            txtLastChecked.Foreground = (Brush)FindResource(
+                string.IsNullOrEmpty(_config.LastUpdateError) ? "TextBrush" : "WarningBrush");
         }
 
         private async void BtnCheckUpdate_Click(object sender, RoutedEventArgs e)
