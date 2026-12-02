@@ -10,14 +10,14 @@ BingBong is a webhook-triggered audio player system. An HTTP request hits the se
 
 Two independent components:
 
-- **Server** (`server/`): Node.js Express HTTP server + `ws` WebSocket server. Single file (`server.js`, ~57 lines). HTTP endpoint `GET /bingbong/:sound` broadcasts `"Play <sound>"` to all connected WebSocket clients. Optional PIN authentication on WebSocket connect.
+- **Server** (`server/`): Node.js Express HTTP server + `ws` WebSocket server. Single file (`server.js`). PINs live in SQLite (`data/pins.db`, built-in `node:sqlite`, Node >= 22.13) with `created_at`/`last_used_at`; the `.env` PIN is seeded first and is the default. Each PIN is a channel: a socket connects with `?pin=` (401 if unknown) and only gets triggers for its PIN. `GET|POST /bingbong/:sound[/:pin]` (or `?pin=`) sends `"Play <sound>"` to that PIN's sockets, the default PIN when none is given. `POST /bingbong/new-pin` returns a new 8-char Crockford base32 PIN (40 bits), rate-limited per `CF-Connecting-IP`. No PINs at all = open mode.
 - **Client** (`client/`): C# .NET 8 WPF Windows desktop app. Connects to the server via WebSocket, receives sound trigger messages, plays audio files via NAudio WASAPI on a user-selected audio device. Minimizes to system tray.
 
 Message flow: `HTTP request → Express server → WebSocket broadcast → WPF client → NAudio playback`
 
 ### Client Components
 
-- `MainWindow.xaml/.cs` — Sidebar UI with five pages toggled by visibility in code-behind: Sounds (list, add via dialog or drag-drop), Output (device + master volume), Connection (URL, PIN, launch at startup), Integrate (copy-paste trigger snippets and an nginx vhost generated from config; the derived trigger URL has no port, since a real host sits behind nginx), Activity (log). Tray behaviour lives here too.
+- `MainWindow.xaml/.cs` — Sidebar UI with five pages toggled by visibility in code-behind: Sounds (list, add via dialog or drag-drop), Output (device + master volume), Connection (URL, PIN, launch at startup), Integrate (Generate PIN, copy-paste trigger snippets ending in the PIN, and an nginx vhost generated from config; the derived trigger URL has no port, since a real host sits behind nginx), Activity (log). Tray behaviour lives here too.
 - `WebSocketClient.cs` — WebSocket connection with auto-reconnect (exponential backoff 3s–30s)
 - `AudioPlayer.cs` — WASAPI device enumeration and audio playback (WAV/MP3/AIFF). The output device is stored and resolved **by friendly name** (`FindDeviceByName`: exact match, then shrinking prefix, then Windows default) at every play, because endpoint IDs change across reboots/re-plugs. Raises `DevicesChanged` (debounced) from an `IMMNotificationClient`.
 - `ConfigManager.cs` — JSON config persistence to `%APPDATA%\bingbong\config.json` (`SelectedAudioDeviceName`, `TriggerBaseUrl`, `Volume`, `Volumes`, `Pin`). Legacy `SelectedAudioDeviceId` is migrated to a name on load.

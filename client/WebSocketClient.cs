@@ -64,7 +64,7 @@ namespace bingbong
 
                     var uriString = string.IsNullOrEmpty(Pin)
                         ? url
-                        : $"{url}{(url.Contains('?') ? '&' : '?')}pin={Pin}";
+                        : $"{url}{(url.Contains('?') ? '&' : '?')}pin={Uri.EscapeDataString(Pin)}";
                     var uri = new Uri(uriString);
                     await _ws.ConnectAsync(uri, token);
 

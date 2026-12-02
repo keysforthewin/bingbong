@@ -54,14 +54,16 @@ cd server
 docker-compose up --build -d
 ```
 
-The PIN in `.env` stops random people from connecting their own bingbong to your server. Change it to something of your own.
+The PIN in `.env` stops random people from connecting their own bingbong to your server. Change it to something of your own (letters and numbers, any length). It becomes the server's first and default PIN.
+
+Each PIN is its own channel: a trigger for a PIN only reaches the bingbongs connected with that PIN. Anyone can get a new PIN (8 letters and numbers, 40 bits) from **Generate PIN** on the app's Integrate page, or with `curl -X POST http://your-server:3260/bingbong/new-pin`. PINs are kept in `server/data/pins.db` (SQLite) with when each was created and last used. The server needs Node.js 22.13 or newer for its built-in SQLite.
 
 ### 3. Connect the app
 
 In bingbong, open the **Connection** page:
 
 - **WebSocket URL:** `ws://localhost:3261` if the server is on the same PC, or `ws://your-server-address:3261`
-- **PIN:** the PIN from your `.env`
+- **PIN:** the PIN from your `.env`, or press **Generate PIN** on the Integrate page for one of your own
 - Click **Connect**. The dot in the sidebar turns green.
 - Tick **Launch bingbong at startup** so it's always there.
 
@@ -78,24 +80,26 @@ On the **Output** page choose the device you want the noise to come out of. bing
 From any terminal:
 
 ```bash
-curl http://localhost:3260/bingbong/order_bell
+curl http://localhost:3260/bingbong/order_bell/YOUR-PIN
 ```
 
 If you heard it, you're done. Everything else is just deciding *when* to call that URL.
 
 ## Make your app trigger it
 
-Anything that can make a web request can ring the bell. There's no body, no auth, no JSON to build. Just hit the URL with the sound's name at the end:
+Anything that can make a web request can ring the bell. There's no body, no auth, no JSON to build. Just hit the URL with the sound's name and then your PIN at the end:
 
 ```
-http://your-server:3260/bingbong/order_bell
+http://your-server:3260/bingbong/order_bell/YOUR-PIN
 ```
+
+`?pin=YOUR-PIN` works too. Leave the PIN off and the trigger goes to the server's default PIN (the one in `.env`), so URLs from older setups keep working.
 
 The **Integrate** page inside the app has these snippets pre-filled with your own server address, each with a Copy button:
 
 - the trigger URL (paste it into a Shopify, Stripe, Zapier, or any other webhook field)
 - a `curl` line for testing
-- one line of Node.js: `await fetch('http://your-server:3260/bingbong/order_bell');`
+- one line of Node.js: `await fetch('http://your-server:3260/bingbong/order_bell/YOUR-PIN');`
 - a Node.js script that listens like the desktop app does, if you want to build your own listener
 
 ### Let your coding agent do it
@@ -105,7 +109,7 @@ If you built your app with Claude Code, Cursor, Copilot, or similar, paste this 
 ```
 Add a "bingbong" notification to this app. Whenever one of these events happens,
 make a fire-and-forget HTTP GET request (any method works) to
-http://YOUR-SERVER:3260/bingbong/<sound-name> and never let it slow down or break
+http://YOUR-SERVER:3260/bingbong/<sound-name>/YOUR-PIN and never let it slow down or break
 the main flow (wrap it in try/catch, don't await it in the request path, ignore
 failures):
 
@@ -117,7 +121,7 @@ Put the server base URL in an environment variable called BINGBONG_URL and skip
 the request entirely when it isn't set. Show me the diff.
 ```
 
-Replace `YOUR-SERVER` and the event list with your own. Then add sounds called `new_signup`, `new_order`, and `new_message` in the app.
+Replace `YOUR-SERVER`, `YOUR-PIN` and the event list with your own. Then add sounds called `new_signup`, `new_order`, and `new_message` in the app.
 
 ## Sharing it
 
@@ -135,13 +139,13 @@ New releases are published by pushing a version tag: `git tag v1.2.0 && git push
 It lives in the system tray. Closing the window just hides it. Use the tray icon's Exit to actually quit.
 
 **Can I have it on more than one computer?**
-Yes. Every bingbong connected to the same server plays the sound. Each one can use different sound files and speakers.
+Yes. Every bingbong connected to the same server with the same PIN plays the sound. Each one can use different sound files and speakers.
 
 **Does it work on Mac or Linux?**
 The desktop app is Windows only (.NET 8, WPF). The server runs anywhere Node.js runs.
 
 **Is it safe to put the server on the internet?**
-The PIN keeps strangers from connecting a listener. The trigger URL itself is open by design (webhook services need to reach it). Worst case, someone plays your sounds. If that bothers you, put the server behind a reverse proxy with HTTPS and an allow-list.
+The PIN keeps strangers from connecting a listener, and a trigger only reaches listeners with its PIN. Creating a PIN needs no password (it is limited to 20 an hour per address), and a trigger without a PIN goes to the default one. Worst case, someone plays your sounds. If that bothers you, put the server behind a reverse proxy with HTTPS and an allow-list.
 
 **What sound formats work?**
 WAV, MP3, AIFF, WMA, and OGG.

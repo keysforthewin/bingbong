@@ -671,6 +671,63 @@ namespace bingbong
             if (_uiReady) RefreshIntegrateText();
         }
 
+        private string CurrentHttpBase() =>
+            string.IsNullOrWhiteSpace(txtTriggerBase.Text)
+                ? DeriveHttpBase(txtWebSocketUrl.Text.Trim())
+                : txtTriggerBase.Text.Trim().TrimEnd('/');
+
+        private static readonly System.Net.Http.HttpClient PinHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
+
+        /// <summary>
+        /// Asks the server for a new PIN (POST /bingbong/new-pin), switches this app to it
+        /// and reconnects, so triggers ending in that PIN reach this computer only.
+        /// </summary>
+        private async void BtnGeneratePin_Click(object sender, RoutedEventArgs e)
+        {
+            string oldPin = txtPin.Text.Trim();
+            if (!string.IsNullOrEmpty(oldPin) &&
+                MessageBox.Show(
+                    $"Switch this computer from PIN {oldPin} to a new PIN?\n\n" +
+                    "Webhooks that use the old PIN will stop reaching this computer until you update them.",
+                    "Generate PIN", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
+                return;
+
+            string url = $"{CurrentHttpBase()}/bingbong/new-pin";
+            btnGeneratePin.IsEnabled = false;
+            try
+            {
+                using var response = await PinHttp.PostAsync(url, null);
+                string body = await response.Content.ReadAsStringAsync();
+                if (!response.IsSuccessStatusCode)
+                    throw new Exception($"{(int)response.StatusCode} {response.ReasonPhrase}");
+
+                string? pin = Newtonsoft.Json.Linq.JObject.Parse(body)["pin"]?.ToString();
+                if (string.IsNullOrEmpty(pin))
+                    throw new Exception("the server did not return a PIN (is it older than this app?)");
+
+                txtPin.Text = pin;
+                SaveConfig();
+                AppendLog($"New PIN {pin} saved. Update your webhooks to end in /{pin}.");
+
+                if (_isConnected)
+                {
+                    await _wsClient.DisconnectAsync();
+                    _wsClient.Pin = _config.Pin;
+                    await _wsClient.ConnectAsync(_config.WebSocketUrl);
+                }
+            }
+            catch (Exception ex)
+            {
+                AppendLog($"Could not generate a PIN from {url}: {ex.Message}");
+                MessageBox.Show($"Could not get a PIN from {url}:\n\n{ex.Message}", "Generate PIN",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            finally
+            {
+                btnGeneratePin.IsEnabled = true;
+            }
+        }
+
         // Ports from the shipped server/.env; the vhost proxies to these.
         private const int ServerHttpPort = 3260;
         private const int ServerWsPort = 3261;
@@ -753,18 +810,22 @@ namespace bingbong
 
             string wsUrl = txtWebSocketUrl.Text.Trim();
             string pin = txtPin.Text.Trim();
-            string httpBase = string.IsNullOrWhiteSpace(txtTriggerBase.Text)
-                ? DeriveHttpBase(wsUrl)
-                : txtTriggerBase.Text.Trim().TrimEnd('/');
+            string httpBase = CurrentHttpBase();
             string sound = cboExampleSound.SelectedItem as string
                            ?? _mappings.FirstOrDefault()?.Name
                            ?? "bing_bong";
 
             string wsWithPin = string.IsNullOrEmpty(pin)
                 ? wsUrl
-                : $"{wsUrl}{(wsUrl.Contains('?') ? '&' : '?')}pin={pin}";
+                : $"{wsUrl}{(wsUrl.Contains('?') ? '&' : '?')}pin={Uri.EscapeDataString(pin)}";
 
-            string triggerUrl = $"{httpBase}/bingbong/{sound}";
+            string triggerUrl = string.IsNullOrEmpty(pin)
+                ? $"{httpBase}/bingbong/{sound}"
+                : $"{httpBase}/bingbong/{sound}/{Uri.EscapeDataString(pin)}";
+
+            txtPinStatus.Text = string.IsNullOrEmpty(pin)
+                ? "No PIN set. Generate one so only triggers that include it reach this computer."
+                : $"{pin}: triggers ending in this PIN reach every bingbong connected with it.";
 
             txtSnipUrl.Text = triggerUrl;
             txtSnipCurl.Text = $"curl {triggerUrl}";
@@ -788,7 +849,9 @@ namespace bingbong
             txtSnipVhost.Text = BuildVhost(httpBase, wsUrl);
 
             txtPlain1.Text = "1. Your shop, script, or automation hits the trigger URL when something happens.";
-            txtPlain2.Text = $"2. The bingbong server tells every connected computer \"Play {sound}\".";
+            txtPlain2.Text = string.IsNullOrEmpty(pin)
+                ? $"2. The bingbong server tells every connected computer \"Play {sound}\"."
+                : $"2. The bingbong server tells every computer connected with PIN {pin} \"Play {sound}\".";
             txtPlain3.Text = $"3. Each computer plays the file named {sound} on its chosen speakers.";
 
             if (string.IsNullOrWhiteSpace(txtTriggerBase.Text))
