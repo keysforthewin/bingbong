@@ -58,7 +58,7 @@ namespace bingbong
         public string SelectedAudioDeviceName { get; set; } = string.Empty;
         /// <summary>
         /// HTTP base of the bingbong server used for the Integrate page snippets.
-        /// Empty = derive from WebSocketUrl (ws://host:3261 -> http://host:3260).
+        /// Empty = derive from WebSocketUrl (wss://host/... -> https://host, behind nginx).
         /// </summary>
         public string TriggerBaseUrl { get; set; } = string.Empty;
         /// <summary>Check GitHub Releases in the background and install new versions.</summary>

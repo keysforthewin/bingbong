@@ -500,6 +500,21 @@
                             </Border>
                         </StackPanel>
                     </Grid>
+
+                    <!-- nginx vhost -->
+                    <Border Style="{StaticResource Card}" Padding="12,12" Margin="0,0,0,12">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,8">
+                                <StackPanel Margin="0,0,70,0">
+                                    <TextBlock Text="Vhost" Foreground="{StaticResource TextBrush}" FontSize="13" FontWeight="SemiBold" />
+                                    <TextBlock Text="nginx server block that routes the trigger URL (and the WebSocket) to the bingbong server. Put it in /etc/nginx/sites-enabled/ and reload nginx." Style="{StaticResource HintText}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <Button Content="Copy" Style="{StaticResource PrimaryButton}" Padding="12,5" FontSize="12"
+                                        HorizontalAlignment="Right" VerticalAlignment="Top" Tag="vhost" Click="BtnCopy_Click" />
+                            </Grid>
+                            <TextBox x:Name="txtSnipVhost" Style="{StaticResource CodeBlock}" />
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </ScrollViewer>
 

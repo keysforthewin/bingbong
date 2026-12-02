@@ -671,23 +671,80 @@ namespace bingbong
             if (_uiReady) RefreshIntegrateText();
         }
 
+        // Ports from the shipped server/.env; the vhost proxies to these.
+        private const int ServerHttpPort = 3260;
+        private const int ServerWsPort = 3261;
+
         /// <summary>
-        /// Guess the HTTP trigger address from the WebSocket URL. The server's defaults
-        /// are HTTP 3000 / WS 8080 (no .env) or HTTP 3260 / WS 3261 (the shipped .env).
+        /// Guess the HTTP trigger address from the WebSocket URL. A real host is expected
+        /// to sit behind nginx (see the vhost card), so the trigger URL has no port.
+        /// Only a loopback address talks to the server directly on its HTTP port.
         /// </summary>
         private static string DeriveHttpBase(string wsUrl)
         {
             if (!Uri.TryCreate(wsUrl, UriKind.Absolute, out var uri))
-                return "http://localhost:3260";
+                return $"http://localhost:{ServerHttpPort}";
 
             string scheme = uri.Scheme.Equals("wss", StringComparison.OrdinalIgnoreCase) ? "https" : "http";
-            int port = uri.Port switch
+            if (uri.IsLoopback)
+                return $"{scheme}://{uri.Host}:{(uri.Port == 8080 ? 3000 : ServerHttpPort)}";
+            return $"{scheme}://{uri.Host}";
+        }
+
+        /// <summary>
+        /// The nginx server block that routes /bingbong/ (and the WebSocket, when the app
+        /// connects through nginx rather than straight to the WS port) to the server.
+        /// </summary>
+        private static string BuildVhost(string httpBase, string wsUrl)
+        {
+            Uri.TryCreate(httpBase, UriKind.Absolute, out var http);
+            Uri.TryCreate(wsUrl, UriKind.Absolute, out var ws);
+            string host = http?.Host ?? "bingbong.example.com";
+            bool https = http?.Scheme == Uri.UriSchemeHttps;
+
+            var sb = new System.Text.StringBuilder();
+            sb.Append("server {\n");
+            if (https)
             {
-                3261 => 3260,
-                8080 => 3000,
-                _ => 3260
-            };
-            return $"{scheme}://{uri.Host}:{port}";
+                sb.Append("    listen 443 ssl;\n");
+                sb.Append($"    server_name {host};\n");
+                sb.Append($"    ssl_certificate     /etc/letsencrypt/live/{host}/fullchain.pem;\n");
+                sb.Append($"    ssl_certificate_key /etc/letsencrypt/live/{host}/privkey.pem;\n");
+            }
+            else
+            {
+                sb.Append("    listen 80;\n");
+                sb.Append($"    server_name {host};\n");
+            }
+            sb.Append('\n');
+            sb.Append("    # Trigger URL: /bingbong/<sound>\n");
+            sb.Append("    location /bingbong/ {\n");
+            sb.Append($"        proxy_pass http://127.0.0.1:{ServerHttpPort};\n");
+            sb.Append("        proxy_set_header Host $host;\n");
+            sb.Append("        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n");
+            sb.Append("    }\n");
+
+            if (ws != null && ws.IsDefaultPort)
+            {
+                string path = ws.AbsolutePath;
+                sb.Append('\n');
+                sb.Append("    # WebSocket the desktop app connects to\n");
+                sb.Append(path == "/" ? "    location / {\n" : $"    location = {path} {{\n");
+                sb.Append($"        proxy_pass http://127.0.0.1:{ServerWsPort};\n");
+                sb.Append("        proxy_http_version 1.1;\n");
+                sb.Append("        proxy_set_header Upgrade $http_upgrade;\n");
+                sb.Append("        proxy_set_header Connection \"upgrade\";\n");
+                sb.Append("        proxy_set_header Host $host;\n");
+                sb.Append("        proxy_read_timeout 1h;\n");
+                sb.Append("    }\n");
+            }
+            else if (ws != null)
+            {
+                sb.Append('\n');
+                sb.Append($"    # The app connects straight to port {ws.Port}, so nginx does not route the WebSocket.\n");
+            }
+            sb.Append('}');
+            return sb.ToString();
         }
 
         private void RefreshIntegrateText()
@@ -728,12 +785,14 @@ namespace bingbong
                 "  }\n" +
                 "});";
 
+            txtSnipVhost.Text = BuildVhost(httpBase, wsUrl);
+
             txtPlain1.Text = "1. Your shop, script, or automation hits the trigger URL when something happens.";
             txtPlain2.Text = $"2. The bingbong server tells every connected computer \"Play {sound}\".";
             txtPlain3.Text = $"3. Each computer plays the file named {sound} on its chosen speakers.";
 
             if (string.IsNullOrWhiteSpace(txtTriggerBase.Text))
-                txtTriggerBase.ToolTip = $"Derived from the WebSocket URL: {httpBase}. Type an address here if your server uses a different port.";
+                txtTriggerBase.ToolTip = $"Derived from the WebSocket URL: {httpBase}. Type an address here if your server is reached differently.";
         }
 
         private void BtnCopy_Click(object sender, RoutedEventArgs e)
@@ -746,6 +805,7 @@ namespace bingbong
                 "curl" => txtSnipCurl,
                 "fetch" => txtSnipFetch,
                 "listen" => txtSnipListen,
+                "vhost" => txtSnipVhost,
                 _ => null
             };
             if (source == null) return;
