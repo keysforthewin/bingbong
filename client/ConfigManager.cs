@@ -175,6 +175,13 @@ namespace bingbong
         /// Copies an audio file into the sounds folder, named after the trigger.
         /// Returns the destination path.
         /// </summary>
+        /// <summary>Where the sound file for <paramref name="triggerName"/> with extension <paramref name="ext"/> lives.</summary>
+        public static string SoundPath(string triggerName, string ext)
+        {
+            Directory.CreateDirectory(SoundsDir);
+            return Path.Combine(SoundsDir, SanitizeFileName(triggerName) + ext);
+        }
+
         public static string AddSound(string triggerName, string sourceFilePath)
         {
             Directory.CreateDirectory(SoundsDir);

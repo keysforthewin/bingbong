@@ -360,6 +360,7 @@ namespace bingbong
         private void BeginAddSound(string path)
         {
             pnlGenerate.Visibility = Visibility.Collapsed;
+            BtnEditCancel_Click(this, new RoutedEventArgs());
             _pendingFilePath = path;
             txtNewFileName.Text = $"Adding {System.IO.Path.GetFileName(path)}";
             txtNewName.Text = System.IO.Path.GetFileNameWithoutExtension(path);
@@ -438,14 +439,9 @@ namespace bingbong
         private void BtnGenerateSound_Click(object sender, RoutedEventArgs e)
         {
             BtnCancelAdd_Click(sender, e);
+            BtnEditCancel_Click(sender, e);
 
-            if (cboVoice.Items.Count == 0)
-            {
-                var voices = SpeechGenerator.GetVoices();
-                cboVoice.ItemsSource = voices;
-                if (voices.Count > 0) cboVoice.SelectedIndex = 0;
-            }
-            if (cboVoice.Items.Count == 0)
+            if (!LoadVoices(cboVoice))
             {
                 MessageBox.Show("No Windows text-to-speech voices are installed.\n\nAdd one in Settings → Time & language → Speech.",
                     "No voices", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -485,9 +481,23 @@ namespace bingbong
             else if (e.Key == Key.Escape) BtnCancelGenerate_Click(sender, e);
         }
 
-        private Task<string> SpeakToTempAsync(string text)
+        /// <summary>Fills a voice dropdown once. False when Windows has no voices.</summary>
+        private static bool LoadVoices(ComboBox combo)
         {
-            string? voice = cboVoice.SelectedItem as string;
+            if (combo.Items.Count == 0)
+            {
+                var voices = SpeechGenerator.GetVoices();
+                combo.ItemsSource = voices;
+                if (voices.Count > 0) combo.SelectedIndex = 0;
+            }
+            return combo.Items.Count > 0;
+        }
+
+        private Task<string> SpeakToTempAsync(string text) => SpeakToTempAsync(text, cboVoice);
+
+        private static Task<string> SpeakToTempAsync(string text, ComboBox voiceCombo)
+        {
+            string? voice = voiceCombo.SelectedItem as string;
             return Task.Run(() => SpeechGenerator.GenerateToTempWav(text, voice));
         }
 
@@ -568,6 +578,216 @@ namespace bingbong
 
         #endregion
 
+        #region Edit sound
+
+        /// <summary>The sound open in the edit panel, or null.</summary>
+        private SoundMapping? _editing;
+        /// <summary>A replacement file chosen in the edit panel, or null to keep the sound.</summary>
+        private string? _editNewFile;
+        private string? _editPreviewPath;
+
+        private void BtnEditMapping_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not Button btn || btn.Tag is not string name) return;
+            var mapping = _mappings.FirstOrDefault(m => m.Name == name);
+            if (mapping == null) return;
+
+            BtnCancelAdd_Click(sender, e);
+            BtnCancelGenerate_Click(sender, e);
+
+            _editing = mapping;
+            _editNewFile = null;
+            LoadVoices(cboEditVoice);
+            txtEditTitle.Text = $"Editing '{mapping.Name}'";
+            txtEditName.Text = mapping.Name;
+            txtEditSpeak.Text = string.Empty;
+            RefreshEditSource();
+            pnlEdit.Visibility = Visibility.Visible;
+            ShowPage("Sounds");
+            txtEditName.Focus();
+            txtEditName.SelectAll();
+        }
+
+        private void RefreshEditSource()
+        {
+            if (_editing == null) return;
+            string words = txtEditSpeak.Text.Trim();
+            if (_editNewFile != null)
+                txtEditSource.Text = $"New file: {System.IO.Path.GetFileName(_editNewFile)} (replaces the current sound)";
+            else if (words.Length > 0)
+                txtEditSource.Text = $"New speech: \"{words}\" (replaces the current sound)";
+            else
+                txtEditSource.Text = $"Current: {System.IO.Path.GetFileName(_editing.FilePath)}";
+            btnEditKeep.Visibility = _editNewFile != null || words.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void BtnEditChooseFile_Click(object sender, RoutedEventArgs e)
+        {
+            var dlg = new OpenFileDialog
+            {
+                Title = "Choose a new audio file",
+                Filter = "Audio Files|*.wav;*.mp3;*.aiff;*.aif;*.wma;*.ogg|All Files|*.*"
+            };
+            if (dlg.ShowDialog() != true) return;
+            _editNewFile = dlg.FileName;
+            txtEditSpeak.Text = string.Empty; // a file and words are either/or
+            RefreshEditSource();
+        }
+
+        private void BtnEditKeep_Click(object sender, RoutedEventArgs e)
+        {
+            _editNewFile = null;
+            txtEditSpeak.Text = string.Empty;
+            RefreshEditSource();
+        }
+
+        private void TxtEditSpeak_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (txtEditSpeak.Text.Trim().Length > 0) _editNewFile = null;
+            RefreshEditSource();
+        }
+
+        private void TxtEdit_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter) BtnEditSave_Click(sender, e);
+            else if (e.Key == Key.Escape) BtnEditCancel_Click(sender, e);
+        }
+
+        private async void BtnEditPreview_Click(object sender, RoutedEventArgs e)
+        {
+            if (_editing == null) return;
+            string words = txtEditSpeak.Text.Trim();
+            if (_editNewFile != null) { _audioPlayer.Play(_editNewFile, _editing.Volume); return; }
+            if (words.Length == 0) { _audioPlayer.Play(_editing.FilePath, _editing.Volume); return; }
+
+            if (!LoadVoices(cboEditVoice))
+            {
+                AppendLog("No Windows text-to-speech voices are installed.");
+                return;
+            }
+            btnEditPreview.IsEnabled = false;
+            try
+            {
+                SpeechGenerator.TryDelete(_editPreviewPath);
+                _editPreviewPath = await SpeakToTempAsync(words, cboEditVoice);
+                _audioPlayer.Play(_editPreviewPath, _editing.Volume);
+            }
+            catch (Exception ex)
+            {
+                AppendLog($"Could not generate speech: {ex.Message}");
+            }
+            finally
+            {
+                btnEditPreview.IsEnabled = true;
+            }
+        }
+
+        private static bool SamePath(string a, string b) =>
+            string.Equals(System.IO.Path.GetFullPath(a), System.IO.Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
+
+        private async void BtnEditSave_Click(object sender, RoutedEventArgs e)
+        {
+            var m = _editing;
+            if (m == null) return;
+
+            string newName = txtEditName.Text.Trim();
+            if (newName.Length == 0)
+            {
+                MessageBox.Show("Please enter a name for the sound.", "Missing name",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            if (_mappings.Any(x => !ReferenceEquals(x, m) && x.Name.Equals(newName, StringComparison.OrdinalIgnoreCase)))
+            {
+                MessageBox.Show($"A sound named '{newName}' already exists.", "Duplicate",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            string words = txtEditSpeak.Text.Trim();
+            string? source = _editNewFile;
+            string? temp = null;
+            string oldPath = m.FilePath;
+
+            btnEditSave.IsEnabled = false;
+            try
+            {
+                if (source == null && words.Length > 0)
+                {
+                    if (!LoadVoices(cboEditVoice))
+                        throw new InvalidOperationException("No Windows text-to-speech voices are installed.");
+                    temp = await SpeakToTempAsync(words, cboEditVoice);
+                    source = temp;
+                }
+                if (source != null && SamePath(source, oldPath)) source = null;
+                if (source != null && !System.IO.File.Exists(source))
+                    throw new System.IO.FileNotFoundException("The chosen audio file no longer exists.");
+
+                string newPath;
+                if (source != null)
+                {
+                    // Copy the new sound in first, then drop the old file if it had another name or type.
+                    newPath = ConfigManager.SoundPath(newName, System.IO.Path.GetExtension(source));
+                    System.IO.File.Copy(source, newPath, overwrite: true);
+                    if (!SamePath(oldPath, newPath) && System.IO.File.Exists(oldPath))
+                        System.IO.File.Delete(oldPath);
+                }
+                else if (newName != m.Name)
+                {
+                    newPath = ConfigManager.SoundPath(newName, System.IO.Path.GetExtension(oldPath));
+                    if (!string.Equals(oldPath, newPath, StringComparison.Ordinal))
+                        System.IO.File.Move(oldPath, newPath, overwrite: true);
+                }
+                else
+                {
+                    newPath = oldPath;
+                }
+
+                int index = _mappings.IndexOf(m);
+                var updated = new SoundMapping { Name = newName, FilePath = newPath, Volume = m.Volume };
+                if (index >= 0) _mappings[index] = updated; else _mappings.Add(updated);
+
+                BtnEditCancel_Click(sender, e);
+                SaveConfig();
+
+                var changes = new System.Collections.Generic.List<string>();
+                if (newName != m.Name) changes.Add($"renamed to '{newName}'");
+                if (DescribeSoundChange(source, temp, words) is string what) changes.Add(what);
+                AppendLog(changes.Count == 0
+                    ? $"No changes to '{m.Name}'."
+                    : $"Edited '{m.Name}': {string.Join(", ", changes)}");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Could not save the sound: {ex.Message}", "Error",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                SpeechGenerator.TryDelete(temp);
+                btnEditSave.IsEnabled = true;
+            }
+        }
+
+        private static string? DescribeSoundChange(string? source, string? temp, string words)
+        {
+            if (source == null) return null;
+            return temp != null ? $"now says \"{words}\"" : $"new file {System.IO.Path.GetFileName(source)}";
+        }
+
+        private void BtnEditCancel_Click(object sender, RoutedEventArgs e)
+        {
+            _editing = null;
+            _editNewFile = null;
+            SpeechGenerator.TryDelete(_editPreviewPath);
+            _editPreviewPath = null;
+            txtEditName.Text = string.Empty;
+            txtEditSpeak.Text = string.Empty;
+            pnlEdit.Visibility = Visibility.Collapsed;
+        }
+
+        #endregion
+
         private void BtnRemoveMapping_Click(object sender, RoutedEventArgs e)
         {
             if (sender is Button btn && btn.Tag is string name)
@@ -575,6 +795,7 @@ namespace bingbong
                 var mapping = _mappings.FirstOrDefault(m => m.Name == name);
                 if (mapping != null)
                 {
+                    if (ReferenceEquals(mapping, _editing)) BtnEditCancel_Click(sender, e);
                     ConfigManager.RemoveSound(name);
                     _mappings.Remove(mapping);
                     SaveConfig();
